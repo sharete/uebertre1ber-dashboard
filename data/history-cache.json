@@ -77697,10 +77697,6 @@
   ],
   "ecf3dbf9-e632-4756-a401-0ecb32335aa3": [
     {
-      "date": 1782479737000,
-      "elo": "2629"
-    },
-    {
       "date": 1782482163000,
       "elo": "2604"
     },
@@ -83393,6 +83389,55 @@
       "status": "APPLIED",
       "elo": "2732",
       "elo_delta": "-30"
+    },
+    {
+      "_id": {
+        "matchId": "6b12f9badad2cf7a7d766494",
+        "playerId": "ecf3dbf9-e632-4756-a401-0ecb32335aa3"
+      },
+      "created_at": 1796405690430,
+      "updated_at": 1796405780067,
+      "i10": "0",
+      "i13": "4",
+      "i15": "0",
+      "i14": "0",
+      "i16": "0",
+      "nickname": "timzN_",
+      "playerId": "ecf3dbf9-e632-4756-a401-0ecb32335aa3",
+      "i40": "2",
+      "i20": "1226",
+      "i6": "10",
+      "i7": "5",
+      "i8": "17",
+      "i9": "0",
+      "c4": "40",
+      "c10": "61.3",
+      "c2": "0.59",
+      "c3": "0.5",
+      "c1": "1",
+      "i19": "0",
+      "teamId": "e182fd90-a2d5-4d36-9674-789fc2039246",
+      "i3": "5",
+      "i4": "2",
+      "i5": "team_pakilooo",
+      "premade": false,
+      "c5": "7",
+      "bestOf": "1",
+      "competitionId": "f4148ddd-bce8-41b8-9131-ee83afcdd6dd",
+      "date": 1796405689000,
+      "game": "cs2",
+      "gameMode": "5v5",
+      "i0": "EU",
+      "i1": "de_anubis",
+      "i12": "20",
+      "i18": "7 / 13",
+      "i2": "5c7f012e-fdda-491a-a370-882ba7d65a56",
+      "matchId": "1-4bb17c1a-f8ad-4d58-b0c2-74943dad91be",
+      "matchRound": "1",
+      "played": "1",
+      "status": "APPLIED",
+      "elo": "2708",
+      "elo_delta": "-24"
     }
   ],
   "e457a9b3-9029-4a33-bccd-ab4e2ffd505f": [
