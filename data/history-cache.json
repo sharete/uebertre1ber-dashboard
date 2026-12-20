@@ -16102,10 +16102,6 @@
   ],
   "b24b225e-3796-4283-a5e4-a351bbf82295": [
     {
-      "date": 1781033392000,
-      "elo": "2877"
-    },
-    {
       "date": 1781039225000,
       "elo": "2919"
     },
@@ -22452,6 +22448,55 @@
       "played": "1",
       "status": "APPLIED",
       "elo": "2633",
+      "elo_delta": "30"
+    },
+    {
+      "_id": {
+        "matchId": "6b282ef9236b4fad9db52d00",
+        "playerId": "b24b225e-3796-4283-a5e4-a351bbf82295"
+      },
+      "created_at": 1797795577518,
+      "updated_at": 1797795667930,
+      "i10": "1",
+      "i13": "15",
+      "i15": "1",
+      "i14": "3",
+      "i16": "0",
+      "nickname": "k1NGHSM",
+      "playerId": "b24b225e-3796-4283-a5e4-a351bbf82295",
+      "i40": "5",
+      "i20": "2606",
+      "i6": "29",
+      "i7": "5",
+      "i8": "25",
+      "i9": "5",
+      "c4": "52",
+      "c10": "74.5",
+      "c2": "1.16",
+      "c3": "0.83",
+      "c1": "1",
+      "i19": "7",
+      "teamId": "06c84f24-6dfd-42cf-838d-d0e8a15a2867",
+      "i3": "6",
+      "i4": "6",
+      "i5": "team_zako_1337",
+      "premade": false,
+      "c5": "19",
+      "bestOf": "1",
+      "competitionId": "f4148ddd-bce8-41b8-9131-ee83afcdd6dd",
+      "date": 1797795577000,
+      "game": "cs2",
+      "gameMode": "5v5",
+      "i0": "EU",
+      "i1": "de_dust2",
+      "i12": "35",
+      "i18": "16 / 19",
+      "i2": "06c84f24-6dfd-42cf-838d-d0e8a15a2867",
+      "matchId": "1-054ea030-ec31-42fa-a53d-6459a033328f",
+      "matchRound": "1",
+      "played": "1",
+      "status": "APPLIED",
+      "elo": "2663",
       "elo_delta": "30"
     }
   ],
@@ -42005,10 +42050,6 @@
   ],
   "73062f0c-1841-48cc-8e9b-3c5c8338f480": [
     {
-      "date": 1791731850000,
-      "elo": "2661"
-    },
-    {
       "date": 1791737501000,
       "elo": "2661"
     },
@@ -54161,6 +54202,55 @@
       "status": "APPLIED",
       "elo": "2895",
       "elo_delta": "26"
+    },
+    {
+      "_id": {
+        "matchId": "6b284f22236b4fad9db55ed4",
+        "playerId": "73062f0c-1841-48cc-8e9b-3c5c8338f480"
+      },
+      "created_at": 1797803810727,
+      "updated_at": 1797803901259,
+      "i10": "1",
+      "i13": "8",
+      "i15": "0",
+      "i14": "0",
+      "i16": "0",
+      "nickname": "xolodez",
+      "playerId": "73062f0c-1841-48cc-8e9b-3c5c8338f480",
+      "i40": "3",
+      "i20": "1534",
+      "i6": "12",
+      "i7": "4",
+      "i8": "9",
+      "i9": "2",
+      "c4": "67",
+      "c10": "95.9",
+      "c2": "1.33",
+      "c3": "0.75",
+      "c1": "1",
+      "i19": "0",
+      "teamId": "6e2d78f2-3bfa-48cd-9f86-e7d6ddef311e",
+      "i3": "9",
+      "i4": "4",
+      "i5": "team_tabzln",
+      "premade": false,
+      "c5": "13",
+      "bestOf": "1",
+      "competitionId": "f4148ddd-bce8-41b8-9131-ee83afcdd6dd",
+      "date": 1797803810000,
+      "game": "cs2",
+      "gameMode": "5v5",
+      "i0": "EU",
+      "i1": "de_mirage",
+      "i12": "16",
+      "i18": "3 / 13",
+      "i2": "6e2d78f2-3bfa-48cd-9f86-e7d6ddef311e",
+      "matchId": "1-5927222c-79ea-4306-9e36-cadac5bc8c0b",
+      "matchRound": "1",
+      "played": "1",
+      "status": "APPLIED",
+      "elo": "2925",
+      "elo_delta": "30"
     }
   ],
   "122290aa-caaf-4cc1-bf81-2a5b5a258cd3": [
@@ -59496,10 +59586,6 @@
     }
   ],
   "48d3644c-c40d-4df5-91b0-ae28d17c3e98": [
-    {
-      "date": 1774657604000,
-      "elo": "2952"
-    },
     {
       "date": 1774735319000,
       "elo": "2921"
@@ -65309,6 +65395,55 @@
       "played": "1",
       "status": "APPLIED",
       "elo": "2621",
+      "elo_delta": "30"
+    },
+    {
+      "_id": {
+        "matchId": "6b282ef9236b4fad9db52d00",
+        "playerId": "48d3644c-c40d-4df5-91b0-ae28d17c3e98"
+      },
+      "created_at": 1797795577519,
+      "updated_at": 1797795667932,
+      "i10": "1",
+      "i13": "18",
+      "i15": "0",
+      "i14": "1",
+      "i16": "0",
+      "nickname": "noxq",
+      "playerId": "48d3644c-c40d-4df5-91b0-ae28d17c3e98",
+      "i40": "8",
+      "i20": "3099",
+      "i6": "30",
+      "i7": "8",
+      "i8": "20",
+      "i9": "4",
+      "c4": "60",
+      "c10": "88.5",
+      "c2": "1.5",
+      "c3": "0.86",
+      "c1": "1",
+      "i19": "7",
+      "teamId": "06c84f24-6dfd-42cf-838d-d0e8a15a2867",
+      "i3": "6",
+      "i4": "6",
+      "i5": "team_zako_1337",
+      "premade": false,
+      "c5": "19",
+      "bestOf": "1",
+      "competitionId": "f4148ddd-bce8-41b8-9131-ee83afcdd6dd",
+      "date": 1797795577000,
+      "game": "cs2",
+      "gameMode": "5v5",
+      "i0": "EU",
+      "i1": "de_dust2",
+      "i12": "35",
+      "i18": "16 / 19",
+      "i2": "06c84f24-6dfd-42cf-838d-d0e8a15a2867",
+      "matchId": "1-054ea030-ec31-42fa-a53d-6459a033328f",
+      "matchRound": "1",
+      "played": "1",
+      "status": "APPLIED",
+      "elo": "2651",
       "elo_delta": "30"
     }
   ],
