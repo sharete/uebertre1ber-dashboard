@@ -1,934 +1,912 @@
 (() => {
   "use strict";
-
+  const $ = (id) => document.getElementById(id);
+  const data = JSON.parse($("payload").textContent);
+  const { num, sorted, rowsFor, together, summary, relativeTime, matchSeries, radarMaps, radarIndex } = DashboardModel;
   const state = {
-    range: "daily",
-    sort: { key: "elo", direction: "desc" },
-    selectedPlayers: new Set(),
-    comparisonChart: null,
-    detailCharts: new Map(),
-    historyCachePromise: null,
-    comparisonRenderId: 0
+    range: "weekly",
+    period: 30,
+    order: "desc",
+    sort: "elo",
+    query: "",
+    page: "ranking",
+    selected: new Map(),
   };
-
-  const colors = ["#ff6a2b", "#64e6a4", "#69a9ff", "#a98dff", "#ff6e7b"];
-  const tableBody = document.getElementById("playerTableBody");
-  const searchInput = document.getElementById("searchInput");
-  const emptyState = document.getElementById("emptyState");
-  const visibleCount = document.getElementById("visible-player-count");
-  const filterButtons = [...document.querySelectorAll(".time-filter")];
-  const sortButtons = [...document.querySelectorAll("[data-sort]")];
-  const formSort = document.getElementById("formSort");
-
-  if (!tableBody || !searchInput) return;
-
-  const playerRows = () => [...tableBody.querySelectorAll(".player-row")];
-  const pairedDetailRow = row => tableBody.querySelector(`.details-row[data-player-id="${CSS.escape(row.dataset.playerId || "")}"]`);
-
-  const number = (value, fallback = 0) => {
-    const parsed = Number.parseFloat(String(value ?? "").replace(/[^0-9.-]/g, ""));
-    return Number.isFinite(parsed) ? parsed : fallback;
+  const palettes = ["#ff773e", "#55dec6", "#a395ff", "#f6c552", "#ef7bac"];
+  const ranges = { daily: "Heute", weekly: "Woche", monthly: "Monat", yearly: "Jahr" };
+  const labels = {
+    nickname: "Spieler",
+    elo: "ELO",
+    diff: "Trend",
+    level: "Level",
+    winrate: "Winrate",
+    kd: "K/D",
+    adr: "ADR",
+    form: "Form",
+    lastMatchTs: "Letztes Match",
+    consistency: "Konstanz",
   };
-
-  const text = value => String(value ?? "").trim();
-
-  const iconMarkup = (name, className = "ui-icon") => {
-    const paths = {
-      target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
-      burst: '<path d="m12 2 1.8 6.2L20 6l-3.7 5 5.7 3-6.6.2.6 6.8-4-5.4L8 21l.6-6.8L2 14l5.7-3L4 6l6.2 2.2L12 2Z"/>',
-      bolt: '<path d="M13 2 5 13h6l-1 9 9-13h-6V2Z"/>',
-      trophy: '<path d="M8 4h8v4a4 4 0 0 1-8 0V4Z"/><path d="M8 6H4v1a4 4 0 0 0 4 4m8-5h4v1a4 4 0 0 1-4 4M12 12v5m-4 3h8m-6-3h4"/>',
-      flame: '<path d="M13 2s1 4-2 6c-2 1-3 3-3 5a4 4 0 0 0 8 0c0-2-1-4-3-6 0 2-1 3-2 4 0-4 2-6 2-9Z"/>',
-      shield: '<path d="M12 3 5 6v5c0 4.8 2.8 8 7 10 4.2-2 7-5.2 7-10V6l-7-3Z"/>',
-      map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z"/><path d="M9 3v15m6-12v15"/>',
-      users: '<path d="M16 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M17 11a4 4 0 0 1 4 4v2m-5-14a4 4 0 0 1 0 8"/>',
-      skull: '<path d="M8 18v3m4-3v3m4-3v3M5 14a8 8 0 1 1 14 0l-3 4H8l-3-4Z"/><circle cx="9" cy="11" r="1"/><circle cx="15" cy="11" r="1"/>',
-      trend: '<path d="M3 17 9 11l4 4 8-9"/><path d="M15 6h6v6"/>'
-    };
-    return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.trend}</svg>`;
+  const pages = { ranking: "Team-Ranking", vergleich: "Spielervergleich", bestwerte: "Bestwerte" };
+  const tabs = {
+    overview: "Übersicht",
+    matches: "Matches",
+    maps: "Maps",
+    mates: "Mitspieler",
+    highlights: "Highlights",
   };
-
-  const upgradeInterfaceIcons = () => {
-    const awardIcons = ["target", "burst", "bolt", "trophy", "flame", "shield"];
-    document.querySelectorAll(".award-card").forEach((card, index) => {
-      const icon = card.querySelector(".award-icon");
-      if (icon) icon.innerHTML = iconMarkup(awardIcons[index] || "trophy", "award-svg");
-    });
-
-    const headings = [
-      { match: "PERFORMANCE WEB", label: "Performance Web", icon: "trend", className: "detail-performance" },
-      { match: "MAP PERFORMANCE", label: "Map Performance", icon: "map", className: "detail-map" },
-      { match: "ELO TREND", label: "ELO-Trend · letzte 30 Matches", icon: "trend", className: "detail-trend" },
-      { match: "ELO-TREND", label: "ELO-Trend · letzte 30 Matches", icon: "trend", className: "detail-trend" },
-      { match: "MOST PLAYED WITH", label: "Most played with", icon: "users", className: "detail-mates" },
-      { match: "MOST WINS WITH", label: "Most wins with", icon: "trophy", className: "detail-wins" },
-      { match: "MOST LOSSES WITH", label: "Most losses with", icon: "skull", className: "detail-losses" }
-    ];
-    document.querySelectorAll(".details-row .font-bold").forEach(element => {
-      const content = text(element.textContent).toUpperCase().replace(/^\?+\s*/, "");
-      const heading = headings.find(item => content.includes(item.match));
-      if (!heading) return;
-      element.classList.add("detail-heading", heading.className);
-      element.innerHTML = `${iconMarkup(heading.icon, "heading-svg")}<span>${heading.label}</span>`;
-    });
+  const icons = {
+    ranking: "M4 20V10h5v10M9 20V4h6v16M15 20v-7h5v7M2 20h20",
+    compare: "M4 6h16m-4-4 4 4-4 4M20 18H4m4-4-4 4 4 4",
+    cup: "M6 3h12v5a6 6 0 0 1-12 0ZM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 2v6m-5 1h10",
+    clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+    search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+    layers: "m12 3 10 5-10 5L2 8ZM2 12l10 5 10-5M2 16l10 5 10-5",
+    sort: "M7 4v16m-4-4 4 4 4-4M17 20V4m-4 4 4-4 4 4",
+    down: "m6 9 6 6 6-6",
+    right: "m9 6 6 6-6 6",
+    close: "M6 6l12 12M6 18 18 6",
+    plus: "M12 5v14M5 12h14",
+    check: "m5 12 4 4L19 6",
+    link: "M7 17 18 6M7 6h11v11",
+    up: "M12 20V4m-7 7 7-7 7 7",
+    trend: "m3 17 7-7 4 4 7-8M14 6h7v7",
+    team: "M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 20v-1a6 6 0 0 1 6-5h2a6 6 0 0 1 6 5v1M17 5a4 4 0 0 1 0 7m1 3q4 1 4 5",
+    info: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 16v-5m0-4v.3",
+    aim: "M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 1v6m0 10v6M1 12h6m10 0h6",
+    bolt: "M14 2 4 14h7l-1 8 10-12h-7z",
+    shield: "M12 2 3 6v5q1 8 9 11 8-3 9-11V6Z",
+    star: "m12 2 3 7 7 .5-5.5 5 1.8 7L12 18l-6.3 3.5 1.8-7-5.5-5 7-.5Z",
   };
-
-  const relativeTime = timestamp => {
-    const seconds = Number(timestamp);
-    if (!seconds) return "Keine Aktivität";
-    const diff = Math.max(0, Math.floor(Date.now() / 1000 - seconds));
-    const formatter = new Intl.RelativeTimeFormat("de", { numeric: "auto" });
-    if (diff < 60) return "gerade eben";
-    if (diff < 3600) return formatter.format(-Math.floor(diff / 60), "minute");
-    if (diff < 86400) return formatter.format(-Math.floor(diff / 3600), "hour");
-    if (diff < 604800) return formatter.format(-Math.floor(diff / 86400), "day");
-    if (diff < 2592000) return formatter.format(-Math.floor(diff / 604800), "week");
-    if (diff < 31536000) return formatter.format(-Math.floor(diff / 2592000), "month");
-    return formatter.format(-Math.floor(diff / 31536000), "year");
-  };
-
-  const getSnapshot = row => {
-    const records = window.ELO_DATA?.[state.range];
-    if (!Array.isArray(records)) return null;
-    return records.find(item => item.playerId === row.dataset.playerId) || null;
-  };
-
-  const updateDiffs = () => {
-    playerRows().forEach(row => {
-      const current = number(row.dataset.elo);
-      const snapshot = getSnapshot(row);
-      const diff = snapshot ? current - number(snapshot.elo, current) : 0;
-      row.dataset.diff = String(diff);
-      const cell = row.querySelector(".elo-diff");
-      if (!cell) return;
-      cell.textContent = `${diff > 0 ? "+" : diff < 0 ? "−" : "±"}${Math.abs(diff)}`;
-      cell.classList.toggle("positive", diff > 0);
-      cell.classList.toggle("negative", diff < 0);
-    });
-    updateSummary();
-    renderGlobalInsights();
-  };
-
-  const updateSummary = () => {
-    const rows = playerRows();
-    if (!rows.length) return;
-    const ranked = [...rows].sort((a, b) => number(b.dataset.elo) - number(a.dataset.elo));
-    const climbers = [...rows].sort((a, b) => number(b.dataset.diff) - number(a.dataset.diff));
-    const leader = ranked[0];
-    const mvp = climbers[0];
-    const drop = climbers[climbers.length - 1];
-    const avg = Math.round(rows.reduce((sum, row) => sum + number(row.dataset.elo), 0) / rows.length);
-
-    setText("hero-king-name", leader.dataset.nickname || "—");
-    setText("hero-king-elo", `${Math.round(number(leader.dataset.elo)).toLocaleString("de-DE")} ELO`);
-    setText("hero-king-level", leader.dataset.level || "—");
-    setText("hero-mvp-name", mvp.dataset.nickname || "—");
-    setSignedText("hero-mvp-diff", number(mvp.dataset.diff));
-    const dropValue = number(drop.dataset.diff);
-    setText("hero-down-name", dropValue < 0 ? (drop.dataset.nickname || "—") : "Alle im Plus 💪");
-    setSignedText("hero-down-diff", Math.min(0, dropValue));
-    setText("crew-average", avg.toLocaleString("de-DE"));
-    setSignedText("hero-king-diff", number(leader.dataset.diff));
-
-    const progress = document.getElementById("hero-king-progress");
-    if (progress) progress.style.width = `${Math.max(8, Math.min(100, (number(leader.dataset.elo) % 1000) / 10))}%`;
-
-    const avatar = document.getElementById("hero-king-avatar");
-    const rowAvatar = leader.querySelector("img:not(.level-badge)");
-    if (avatar) {
-      avatar.replaceChildren();
-      if (rowAvatar?.src) {
-        const img = document.createElement("img");
-        img.src = rowAvatar.src;
-        img.alt = "";
-        avatar.append(img);
-      } else {
-        const initials = document.createElement("span");
-        initials.textContent = (leader.dataset.nickname || "U").slice(0, 2).toUpperCase();
-        avatar.append(initials);
-      }
-    }
-  };
-
-  const setText = (id, value) => {
-    const element = document.getElementById(id);
-    if (element) element.textContent = value;
-  };
-
-  const setSignedText = (id, value, suffix = "") => {
-    const element = document.getElementById(id);
-    if (!element) return;
-    const numeric = number(value);
-    element.textContent = `${numeric > 0 ? "+" : numeric < 0 ? "−" : "±"}${Math.abs(numeric)}${suffix}`;
-    element.classList.toggle("positive", numeric > 0);
-    element.classList.toggle("negative", numeric < 0);
-  };
-
-  const applyRanks = () => {
-    playerRows().filter(row => row.style.display !== "none").forEach((row, index) => {
-      row.dataset.rank = String(index + 1).padStart(2, "0");
-    });
-  };
-
-  const filterRows = () => {
-    const query = searchInput.value.trim().toLocaleLowerCase("de");
-    let count = 0;
-    playerRows().forEach(row => {
-      const visible = !query || (row.dataset.nickname || "").toLocaleLowerCase("de").includes(query);
-      row.style.display = visible ? "" : "none";
-      const details = pairedDetailRow(row);
-      if (details && !visible) {
-        details.classList.add("hidden");
-        row.setAttribute("aria-expanded", "false");
-      }
-      if (visible) count += 1;
-    });
-    if (visibleCount) visibleCount.textContent = String(count);
-    if (emptyState) emptyState.hidden = count !== 0;
-    applyRanks();
-  };
-
-  const valueForSort = (row, key) => {
-    if (key === "nickname") return (row.dataset.nickname || "").toLocaleLowerCase("de");
-    if (key === "last") return number(row.dataset.lastTs);
-    return number(row.dataset[key] ?? row.dataset.elo);
-  };
-
-  const sortRows = () => {
-    const pairs = playerRows().map(row => ({ row, details: pairedDetailRow(row) }));
-    const multiplier = state.sort.direction === "asc" ? 1 : -1;
-    pairs.sort((a, b) => {
-      const first = valueForSort(a.row, state.sort.key);
-      const second = valueForSort(b.row, state.sort.key);
-      if (typeof first === "string") return first.localeCompare(second, "de") * multiplier;
-      return (first - second) * multiplier;
-    });
-    const fragment = document.createDocumentFragment();
-    pairs.forEach(({ row, details }) => {
-      fragment.append(row);
-      if (details) fragment.append(details);
-    });
-    tableBody.append(fragment);
-    sortButtons.forEach(button => {
-      const active = button.dataset.sort === state.sort.key;
-      button.classList.toggle("active", active);
-      button.dataset.direction = active ? state.sort.direction : "";
-    });
-    filterRows();
-  };
-
-  const chartAvailable = () => typeof window.Chart === "function";
-
-  const chartDefaults = () => {
-    if (!chartAvailable()) return;
-    Chart.defaults.color = "#77818e";
-    Chart.defaults.font.family = '"DM Sans", system-ui, sans-serif';
-    Chart.defaults.borderColor = "rgba(255,255,255,.06)";
-  };
-
-  const parseJSONAttribute = (element, name) => {
+  const icon = (key) =>
+    `<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="${icons[key]}"/></svg>`;
+  document.querySelectorAll("[data-icon]").forEach((i) => (i.outerHTML = icon(i.dataset.icon)));
+  const esc = (v) =>
+    String(v ?? "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  const safe = (v) => {
     try {
-      return JSON.parse(element?.dataset?.[name] || "[]");
+      const u = new URL(v);
+      return /^https?:$/.test(u.protocol) ? esc(u.href) : "";
     } catch {
-      return [];
+      return "";
     }
   };
-
-  const renderGlobalInsights = () => {
-    const container = document.getElementById("global-insights");
-    if (!container) return;
-    const items = [];
-    for (const row of playerRows()) {
-      const name = row.dataset.nickname || "Spieler";
-      const streakCount = number(row.dataset.streak);
-      if (row.dataset.streakType === "loss" && streakCount >= 3) items.push({ tone: "warning", icon: "↘", title: name, text: `${streakCount} Niederlagen in Folge` });
-      else if (row.dataset.streakType === "win" && streakCount >= 3) items.push({ tone: "positive", icon: "↗", title: name, text: `${streakCount} Siege in Folge` });
-      const gap = number(row.dataset.peak) - number(row.dataset.elo);
-      if (gap >= 0 && gap <= 5) items.push({ tone: "peak", icon: "◆", title: name, text: "spielt am persönlichen Peak" });
-      if (number(row.dataset.diff) >= 75) items.push({ tone: "positive", icon: "↑", title: name, text: `+${number(row.dataset.diff)} ELO im Zeitraum` });
-    }
-    const unique = items.filter((item, index) => items.findIndex(candidate => candidate.title === item.title && candidate.text === item.text) === index).slice(0, 4);
-    container.replaceChildren();
-    unique.forEach(item => {
-      const article = document.createElement("article");
-      article.className = `global-insight insight-${item.tone}`;
-      const icon = document.createElement("span");
-      icon.textContent = item.icon;
-      icon.setAttribute("aria-hidden", "true");
-      const copy = document.createElement("div");
-      const title = document.createElement("strong");
-      const detail = document.createElement("small");
-      title.textContent = item.title;
-      detail.textContent = item.text;
-      copy.append(title, detail);
-      article.append(icon, copy);
-      container.append(article);
+  const fmt = (v, places = 0, unit = "") =>
+    num(v) === null
+      ? "–"
+      : (+v).toLocaleString("de-DE", { minimumFractionDigits: places, maximumFractionDigits: places }) + unit;
+  const pct = (v) => fmt(v, 0, "%");
+  const signed = (n) => (num(n) === null ? "–" : n > 0 ? "+" + fmt(n) : n < 0 ? "−" + fmt(-n) : "±0");
+  const tone = (n) => (n > 0 ? "gain" : n < 0 ? "loss" : "mute");
+  const date = (ts, full = false) =>
+    !ts
+      ? "–"
+      : new Date(1000 * ts).toLocaleString("de-DE", {
+          timeZone: "Europe/Berlin",
+          day: "2-digit",
+          month: "2-digit",
+          year: "2-digit",
+          ...(full && { hour: "2-digit", minute: "2-digit" }),
+        });
+  const timestamp = Date.parse(data.updatedAt) / 1000;
+  $("stamp").textContent = "Stand " + date(timestamp, true);
+  $("stamp").title = "Ortszeit Berlin";
+  function lastMatchTime(timestamp) {
+    const seconds = num(timestamp);
+    if (!seconds || seconds < 0) return relativeTime(null);
+    const iso = new Date(seconds * 1000).toISOString();
+    return `<time datetime="${iso}" data-last-match="${seconds}" title="${date(seconds, true)} Uhr (Berlin)">${relativeTime(seconds)}</time>`;
+  }
+  function refreshMatchTimes() {
+    if (document.hidden || state.page !== "ranking") return;
+    const now = Date.now() / 1000;
+    $("rows").querySelectorAll("time[data-last-match]").forEach((time) => {
+      const label = relativeTime(time.dataset.lastMatch, now);
+      if (time.textContent !== label) time.textContent = label;
     });
-    container.hidden = !unique.length;
+  }
+  setInterval(refreshMatchTimes, 60_000);
+  document.addEventListener("visibilitychange", refreshMatchTimes);
+  const avatar = (p) => {
+    const hue = Array.from(p.nickname || "?").reduce((n, c) => n + c.charCodeAt(0) * 29, 0) % 360;
+    return `<span class="avatar" style="--h:${hue}" aria-hidden="true">${esc((p.nickname || "?").replace(/[-_]/g, "").slice(0, 2).toUpperCase())}${safe(p.avatar) ? `<img src="${safe(p.avatar)}" alt="" loading="lazy">` : ""}</span>`;
   };
-
-  const normalizeHistory = (rawHistory, limit = 100) => {
-    if (!Array.isArray(rawHistory)) return [];
-    const normalized = rawHistory
-      .map(item => {
-        const rawDate = number(item?.date ?? item?.created_at ?? item?.updated_at, NaN);
-        const elo = number(item?.elo ?? item?.i20, NaN);
-        const date = rawDate > 1e12 ? rawDate : rawDate * 1000;
-        const rawResult = item?.result ?? item?.i10;
-        const rawDiff = item?.eloDiff ?? item?.elo_delta;
-        const matchId = text(item?.matchId ?? item?.match_id);
-        const rawMap = text(item?.map ?? item?.i1).replace(/^de_/i, "");
-        return {
-          x: date,
-          y: elo,
-          eloDiff: Number.isFinite(number(rawDiff, NaN)) ? number(rawDiff) : null,
-          matchId,
-          matchUrl: matchId ? `https://www.faceit.com/de/cs2/room/${encodeURIComponent(matchId)}` : "",
-          map: rawMap ? rawMap.charAt(0).toUpperCase() + rawMap.slice(1) : "",
-          score: text(item?.score ?? item?.i18),
-          result: rawResult === "W" || rawResult === "L" ? rawResult : String(rawResult) === "1" ? "W" : String(rawResult) === "0" ? "L" : ""
-        };
-      })
-      .filter(point => Number.isFinite(point.x) && Number.isFinite(point.y))
-      .sort((a, b) => a.x - b.x)
-      .filter((point, index, points) => index === 0 || point.x !== points[index - 1].x);
-    return normalized.slice(-limit);
-  };
-
-  const loadHistoryCache = async () => {
-    if (!state.historyCachePromise) {
-      state.historyCachePromise = fetch("data/history-cache.json", { cache: "no-store" })
-        .then(response => response.ok ? response.json() : {})
-        .catch(() => ({}));
-    }
-    return state.historyCachePromise;
-  };
-
-  const resolveHistory = async (playerId, embeddedHistory, limit) => {
-    const embedded = normalizeHistory(embeddedHistory, limit);
-    const cache = await loadHistoryCache();
-    const cached = normalizeHistory(cache?.[playerId], limit);
-    const cachedMetadata = cached.filter(point => point.matchId || point.map || point.result).length;
-    if (cached.length >= 2 && (cachedMetadata || embedded.length < 2)) return cached;
-    return embedded;
-  };
-
-  const toMatchSeries = (history, limit = 30) => history
-    .slice(-limit)
-    .map((point, index) => ({
-      x: index + 1,
-      y: point.y,
-      date: point.x,
-      eloDiff: point.eloDiff,
-      matchId: point.matchId,
-      matchUrl: point.matchUrl,
-      map: point.map,
-      score: point.score,
-      result: point.result
-    }));
-
-  const formatChartDate = timestamp => timestamp
-    ? new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "short", year: "2-digit" }).format(new Date(timestamp))
-    : "";
-
-  const matchTooltipCallbacks = {
-    title: items => items.length ? `Match ${items[0].parsed.x} / ${items[0].dataset.data.length}` : "",
-    label: context => {
-      const point = context.raw || {};
-      const delta = Number.isFinite(point.eloDiff) ? ` · ${point.eloDiff > 0 ? "+" : ""}${point.eloDiff}` : "";
-      const prefix = context.dataset.label ? ` ${context.dataset.label}: ` : "";
-      return `${prefix}${context.parsed.y} ELO${delta}`;
+  const flag = (p) =>
+    /^[a-z]{2}$/i.test(p.country || "")
+      ? `<img class="flag" alt="${esc(p.country.toUpperCase())}" src="https://flagcdn.com/w40/${p.country.toLowerCase()}.png" loading="lazy">`
+      : "";
+  document.addEventListener(
+    "error",
+    (e) => {
+      if (e.target instanceof HTMLImageElement) e.target.remove();
     },
-    afterLabel: context => {
-      const point = context.raw || {};
-      return [
-        [point.result, point.map, point.score].filter(Boolean).join(" · "),
-        formatChartDate(point.date)
-      ].filter(Boolean);
-    },
-    footer: items => items.some(item => item.raw?.matchUrl) ? "Klicken, um das FACEIT-Match zu öffnen" : ""
-  };
-
-  const openChartMatch = (event, elements, chart) => {
-    const element = elements[0];
-    const point = element ? chart.data.datasets[element.datasetIndex]?.data?.[element.index] : null;
-    if (point?.matchUrl) window.open(point.matchUrl, "_blank", "noopener,noreferrer");
-  };
-
-  const showDetailFallback = (canvas, message) => {
-    if (!canvas) return;
-    canvas.hidden = true;
-    const parent = canvas.parentElement;
-    if (!parent) return;
-    let fallback = parent.querySelector(".detail-chart-fallback");
-    if (!fallback) {
-      fallback = document.createElement("p");
-      fallback.className = "detail-chart-fallback";
-      parent.append(fallback);
-    }
-    fallback.textContent = message;
-  };
-
-  const renderDetailCharts = async details => {
-    if (!chartAvailable() || !details) return;
-
-    const lineCanvas = details.querySelector(".elo-chart");
-    if (lineCanvas && !state.detailCharts.has(lineCanvas)) {
-      const history = toMatchSeries(await resolveHistory(
-        details.dataset.playerId,
-        parseJSONAttribute(lineCanvas, "history"),
-        30
-      ));
-      if (history.length >= 2) {
-        lineCanvas.hidden = false;
-        lineCanvas.dataset.pointCount = String(history.length);
-        lineCanvas.dataset.axisMode = "match";
-        state.detailCharts.set(lineCanvas, new Chart(lineCanvas, {
-          type: "line",
-          data: {
-            datasets: [{
-              data: history,
-              borderColor: "#ff6a2b",
-              backgroundColor: "rgba(255,106,43,.08)",
-              fill: true,
-              borderWidth: 2,
-              pointRadius: 0,
-              pointHoverRadius: 4,
-              tension: .34,
-              cubicInterpolationMode: "monotone"
-            }]
-          },
-          options: detailChartOptions()
-        }));
-      } else {
-        showDetailFallback(lineCanvas, "Noch nicht genügend ELO-Verlaufsdaten vorhanden.");
-      }
-    }
-
-    const radarCanvas = details.querySelector(".radar-chart");
-    if (radarCanvas && !state.detailCharts.has(radarCanvas)) {
-      const radar = parseJSONAttribute(radarCanvas, "radar");
-      if (Array.isArray(radar.labels) && radar.labels.length) {
-        state.detailCharts.set(radarCanvas, new Chart(radarCanvas, {
-          type: "radar",
-          data: {
-            labels: radar.labels,
-            datasets: [{
-              data: radar.data,
-              borderColor: "#69a9ff",
-              backgroundColor: "rgba(105,169,255,.12)",
-              borderWidth: 2,
-              pointRadius: 2
-            }]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-              legend: { display: false },
-              tooltip: {
-                displayColors: false,
-                callbacks: { label: context => `${context.formattedValue}% Winrate` }
-              }
-            },
-            scales: {
-              r: {
-                min: 0, max: 100,
-                angleLines: { color: "rgba(255,255,255,.06)" },
-                grid: { color: "rgba(255,255,255,.06)" },
-                pointLabels: { color: "#8993a0", font: { size: 9 } },
-                ticks: { display: false }
-              }
-            }
-          }
-        }));
-      }
-    }
-  };
-
-  const detailChartOptions = () => ({
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: { mode: "index", intersect: false },
-    plugins: {
-      legend: { display: false },
-      tooltip: {
-        displayColors: false,
-        callbacks: {
-          ...matchTooltipCallbacks
-        }
-      }
-    },
-    onClick: openChartMatch,
-    scales: {
-      x: { type: "linear", min: 1, max: 30, display: false },
-      y: { grid: { color: "rgba(255,255,255,.055)" }, ticks: { maxTicksLimit: 5, font: { size: 9 } } }
-    }
-  });
-
-  const toggleDetails = row => {
-    const details = pairedDetailRow(row);
-    if (!details) return;
-    const opening = details.classList.contains("hidden");
-    playerRows().forEach(other => {
-      if (other === row) return;
-      other.setAttribute("aria-expanded", "false");
-      pairedDetailRow(other)?.classList.add("hidden");
-    });
-    details.classList.toggle("hidden", !opening);
-    row.setAttribute("aria-expanded", String(opening));
-    if (opening) requestAnimationFrame(() => void renderDetailCharts(details));
-  };
-
-  const normalizeStreakDisplay = row => {
-    const formLine = row.querySelector(".player-form")
-      || row.querySelector(".nickname-link")?.closest(".flex-col")?.querySelector(".mt-1");
-    if (!formLine) return;
-
-    row.querySelectorAll(".streak-indicator").forEach(indicator => indicator.remove());
-    const nicknameLine = row.querySelector(".nickname-link")?.parentElement;
-    [...(nicknameLine?.children || [])].forEach(child => {
-      if (child !== row.querySelector(".nickname-link") && child.tagName === "SPAN") child.remove();
-    });
-
-    const count = Math.max(0, Number.parseInt(row.dataset.streak) || 0);
-    const type = row.dataset.streakType;
-    if (count < 2 || (type !== "win" && type !== "loss")) return;
-
-    const indicator = document.createElement("span");
-    indicator.className = `streak-indicator ${type === "win" ? "streak-win" : "streak-loss"}`;
-    indicator.textContent = `${count}${type === "win" ? "W" : "L"}`;
-    indicator.title = `${count} ${type === "win" ? "Siege" : "Niederlagen"} in Folge`;
-    formLine.append(indicator);
-  };
-
-  const playerData = playerId => (Array.isArray(window.COMPARISON_DATA) ? window.COMPARISON_DATA : [])
-    .find(player => player.id === playerId);
-
-  const calculateBestThirty = history => {
-    const points = normalizeHistory(history, 100);
-    let gain = 0;
-    points.forEach((point, index) => {
-      const end = points[Math.min(index + 29, points.length - 1)];
-      gain = Math.max(gain, end.y - point.y);
-    });
-    return gain;
-  };
-
-  const enhancePlayerAnalytics = row => {
-    const details = pairedDetailRow(row);
-    if (!details || details.querySelector(".player-analytics")) return;
-    const player = playerData(row.dataset.playerId) || {};
-    const history = player.history || [];
-    const peak = Math.max(number(row.dataset.peak), ...normalizeHistory(history).map(point => point.y));
-    const bestGain = calculateBestThirty(history);
-    const status = number(row.dataset.lastTs) && Date.now() / 1000 - number(row.dataset.lastTs) < 72 * 3600 ? "fresh" : "stale";
-    const label = status === "fresh" ? "Aktuell" : "Veraltet";
-    const formWins = number(row.dataset.formWins);
-    const formTotal = number(row.dataset.formTotal);
-    const analytics = document.createElement("div");
-    analytics.className = "player-analytics";
-    analytics.innerHTML = `
-      <div class="player-analytics-head">
-        <div><span class="data-status status-${status}"><i></i>${label}</span><small>${normalizeHistory(history).length} ELO-Werte geprüft</small></div>
-        <button type="button" class="share-player" data-share-player="${row.dataset.playerId}">Ansicht teilen <span aria-hidden="true">↗</span></button>
-      </div>
-      <div class="personal-bests">
-        <article><span>Peak ELO</span><strong>${peak || number(row.dataset.elo)}</strong></article>
-        <article><span>Aktuelle Serie</span><strong>${text(row.dataset.streak) || "—"}</strong></article>
-        <article data-form-card><span>Letzte 5 Matches</span><strong>${formTotal ? `${formWins}/${formTotal}` : "—"}</strong><small>${formTotal ? `${number(row.dataset.form)}% Siege` : "Keine Daten"}</small></article>
-        <article><span>Beste 30er-Phase</span><strong>${bestGain > 0 ? "+" : ""}${bestGain}</strong><small>ELO</small></article>
-      </div>
-      <div class="insight-grid"></div>`;
-    const primaryColumn = [...(details.querySelector("td > div")?.children || [])]
-      .find(element => element.querySelector(".elo-chart"));
-    primaryColumn?.prepend(analytics);
-  };
-
-  const syncFormCard = row => {
-    const analytics = pairedDetailRow(row)?.querySelector(".player-analytics .personal-bests");
-    if (!analytics || analytics.querySelector("[data-form-card]")) return;
-    const wins = number(row.dataset.formWins);
-    const total = number(row.dataset.formTotal);
-    const card = document.createElement("article");
-    card.dataset.formCard = "";
-    card.innerHTML = `<span>Letzte 5 Matches</span><strong>${total ? `${wins}/${total}` : "—"}</strong><small>${total ? `${number(row.dataset.form)}% Siege` : "Keine Daten"}</small>`;
-    analytics.append(card);
-  };
-
-  const toast = message => {
-    const element = document.getElementById("dashboard-toast");
-    if (!element) return;
-    element.textContent = message;
-    element.classList.add("show");
-    window.clearTimeout(state.toastTimer);
-    state.toastTimer = window.setTimeout(() => element.classList.remove("show"), 2800);
-  };
-
-  const sharePlayer = async playerId => {
-    const row = playerRows().find(candidate => candidate.dataset.playerId === playerId);
-    const url = new URL(window.location.href);
-    url.searchParams.set("player", playerId);
-    url.hash = "leaderboard";
-    const payload = {
-      title: `${row?.dataset.nickname || "Spieler"} · Uebertr1eber Dashboard`,
-      text: `${row?.dataset.nickname || "Spieler"}: ${row?.dataset.elo || "—"} ELO im Uebertr1eber Dashboard`,
-      url: url.href
+    true,
+  );
+  const delta = (n) => `<span class="delta ${tone(n)}">${signed(n)}</span>`;
+  const form = (list) =>
+    `<span class="form">${(list || []).map((r) => `<i class="${r === "W" ? "win" : r === "L" ? "lost" : ""}">${["W", "L"].includes(r) ? r : "–"}</i>`).join("") || "–"}</span>`;
+  const level = (p) =>
+    p.level >= 1 && p.level <= 10
+      ? `<span class="level l${p.level}" aria-label="FACEIT Level ${p.level}">${p.level}</span>`
+      : "";
+  const user = (p, mini = false) =>
+    `<button class="user" data-player="${esc(p.id)}">${avatar(p)}<b>${esc(p.nickname)}</b>${mini ? `<span class="mini-form">${form(p.last5)}</span>` : ""}${flag(p)}</button>`;
+  const players = () => rowsFor(data, state.period, state.range);
+  const byId = (id) => players().find((p) => p.id === id);
+  let timer;
+  function notify(message) {
+    clearTimeout(timer);
+    $("notice").textContent = message;
+    timer = setTimeout(() => ($("notice").textContent = ""), 3000);
+  }
+  function leaders(rows) {
+    const { leaders, movers, average, active, gain } = summary(rows, timestamp);
+    const names = (items) => esc(items.map((p) => p.nickname).join(" & "));
+    const card = (style, label, main, sub, people) => {
+      const tag = people?.length === 1 ? "button" : "div";
+      return `<${tag} class="metric ${style}${people?.length > 1 ? " tied" : ""}" ${tag === "button" ? `data-player="${people[0].id}"` : ""}>
+        <span>${label}</span><strong title="${main}">${main}</strong><small>${sub}</small>
+        <img src="icons/${style}.svg" alt=""></${tag}>`;
     };
-    try {
-      if (navigator.share) await navigator.share(payload);
-      else {
-        await navigator.clipboard.writeText(url.href);
-        toast("Spieleransicht wurde in die Zwischenablage kopiert.");
-      }
-    } catch (error) {
-      if (error?.name !== "AbortError") toast("Teilen war nicht möglich. Bitte URL kopieren.");
+    $("leaders").innerHTML =
+      card("trophy", "Spitzenreiter", names(leaders) || "–", fmt(leaders[0]?.elo) + " ELO", leaders) +
+      card(
+        "boost",
+        "Größter Aufstieg",
+        names(movers) || (rows.some((p) => p.diff !== null) ? "Kein Plus" : "Keine Basis"),
+        (gain ? `<b>+${fmt(gain)} ELO</b> · ` : "") + ranges[state.range],
+        movers,
+      ) +
+      card("team", "Team-Durchschnitt", fmt(average) + " ELO", `${active} von ${rows.length} aktiv · 7 Tage`);
+  }
+
+  const cols = ["nickname", "level", "elo", "diff", "winrate", "kd", "adr", "form", "lastMatchTs"];
+  function sortedValue(p) {
+    switch (state.sort) {
+      case "consistency":
+        return "Konstanz " + fmt(p.consistency, 0, "/100");
+      case "kd":
+        return "K/D " + fmt(p.kd, 2);
+      case "adr":
+        return "ADR " + fmt(p.adr, 1);
+      case "lastMatchTs":
+        return lastMatchTime(p.lastMatchTs);
+      case "level":
+        return "Level " + fmt(p.level);
+      case "winrate":
+        return pct(p.winrate) + " Siege";
+      default:
+        return "";
     }
+  }
+  const compareButton = (p) =>
+    `<button data-select="${p.id}" class="add" aria-label="${esc(p.nickname)} vergleichen" aria-pressed="${state.selected.has(p.id)}">${icon(state.selected.has(p.id) ? "check" : "plus")}</button>`;
+  function renderRanking() {
+    const rows = players();
+    const matching = sorted(
+      rows.filter((p) => p.nickname.toLowerCase().includes(state.query.toLowerCase().trim())),
+      state.sort,
+      state.order,
+    );
+    leaders(rows);
+    $("heading").innerHTML = `<tr><th scope="col" title="ELO-Rang">#</th>${cols
+      .map((key) => {
+        const active = state.sort === key;
+        return `<th scope="col" class="c-${key}" ${active ? `aria-sort="${state.order === "desc" ? "descending" : "ascending"}"` : ""}>
+       <button data-sort="${key}">${labels[key]}${active ? icon("up") : ""}</button></th>`;
+      })
+      .join("")}<th aria-label="Vergleichen"></th><th aria-label="Profil"></th></tr>`;
+    $("rows").innerHTML = matching
+      .map((p) => {
+        const cells = {
+          nickname: user(p, true) + '<small class="sortval s-' + state.sort + '">' + sortedValue(p) + "</small>",
+          level: level(p),
+          elo: `<b>${fmt(p.elo)}</b>`,
+          diff: delta(p.diff),
+          winrate: `<span class="rate" title="${fmt(p.results)} gewertete Matches">${pct(p.winrate)}${p.winrate != null ? `<i style="--value:${Math.min(100, p.winrate)}%"></i>` : ""}</span>`,
+          kd: fmt(p.kd, 2),
+          adr: fmt(p.adr, 1),
+          form: form(p.last5),
+          lastMatchTs: lastMatchTime(p.lastMatchTs),
+        };
+        return `<tr data-row="${p.id}"><td><span class="rank r${p.rank}">${p.rank}</span></td>${cols.map((key) => `<td class="c-${key}">${cells[key]}</td>`).join("")}
+        <td>${compareButton(p)}</td><td>${icon("right")}</td></tr>`;
+      })
+      .join("");
+    $("empty").hidden = matching.length > 0;
+    $("result-count").textContent = `${matching.length} von ${rows.length} Spielern`;
+    $("sort").value = state.sort + ":" + state.order;
+    document
+      .querySelectorAll("[data-range]")
+      .forEach((b) => b.setAttribute("aria-pressed", b.dataset.range === state.range));
+  }
+  $("sort").innerHTML = Object.entries(labels)
+    .flatMap(([k, v]) =>
+      ["desc", "asc"].map((dir) => `<option value="${k}:${dir}">${v} ${dir === "asc" ? "↑" : "↓"}</option>`),
+    )
+    .join("");
+  $("sort").onchange = () => {
+    [state.sort, state.order] = $("sort").value.split(":");
+    renderRanking();
   };
+  $("query").oninput = () => {
+    state.query = $("query").value;
+    renderRanking();
+  };
+  $("period").onchange = () => {
+    state.period = +$("period").value;
+    renderPage();
+    $("period").focus({ preventScroll: true });
+  };
+  const awardNames = {
+    bestKD: ["aim", "Höchste K/D", 2, ""],
+    bestHS: ["star", "Headshots", 0, "%"],
+    bestADR: ["bolt", "Höchster ADR", 1, ""],
+    bestWinrate: ["cup", "Beste Winrate", 0, "%"],
+    longestStreak: ["trend", "Längste Siegesserie", 0, " Siege"],
+    lowestDeaths: ["shield", "Wenigste Tode", 0, ""],
+  };
+  function renderAwards() {
+    $("awards").innerHTML = Object.entries(data.awards[state.period])
+      .map(([key, { value, playerIds }]) => {
+        const [symbol, label, digits, suffix] = awardNames[key];
+        return `<article class="panel prize"><h2>${icon(symbol)} ${label}</h2><strong>${fmt(parseFloat(value), digits, suffix)}</strong>
+        ${playerIds.map((id) => user(byId(id))).join("") || "<small>Keine vollständigen Daten</small>"}</article>`;
+      })
+      .join("");
+  }
 
-  const setupRows = () => {
-    document.querySelectorAll(".last-match-cell").forEach(cell => {
-      const absolute = cell.textContent.trim();
-      cell.textContent = relativeTime(cell.dataset.ts);
-      cell.title = absolute;
+  // Load the detailed match list only for opened profiles or selected players.
+  let archiveHistory;
+  const cache = new Map();
+  function load(p) {
+    if (!cache.has(p.id)) {
+      const request = fetch(`data/players/${encodeURIComponent(p.id)}.json?v=${p.version}`)
+        .then((response) => {
+          if (!response.ok) throw Error(response.status);
+          return response.json();
+        })
+        .then(async (detail) => {
+          if (detail.profile.id !== p.id || ![1, 2].includes(detail.version) || !Array.isArray(detail.matches))
+            throw Error("Anderer Datenstand");
+          if (detail.version === 1) {
+            archiveHistory ??= fetch("data/history-cache.json")
+              .then((res) => {
+                if (!res.ok) throw Error(res.status);
+                return res.json();
+              })
+              .catch((error) => {
+                archiveHistory = null;
+                throw error;
+              });
+            return window.readArchive(detail, p, (await archiveHistory)[p.id]);
+          }
+          return detail;
+        })
+        .catch((error) => {
+          cache.delete(p.id);
+          throw error;
+        });
+      cache.set(p.id, request);
+    }
+    return cache.get(p.id);
+  }
+  const link = (url, text) =>
+    safe(url)
+      ? `<a class="out" target="_blank" rel="noopener noreferrer" href="${safe(url)}">${text} ${icon("link")}</a>`
+      : text;
+  const graph = (id) =>
+    `<div class="chart"><canvas id="${id}" aria-label="ELO je Match" role="img"></canvas></div>`;
+  const charts = new Map();
+  const matchDate = new Intl.DateTimeFormat("de-DE", {
+    timeZone: "Europe/Berlin", day: "numeric", month: "short", year: "2-digit",
+  });
+  const touchInput = window.matchMedia("(hover: none) and (pointer: coarse)");
+  function matchTooltip(multiple) {
+    return {
+      title: ([item]) => {
+        const total = item.dataset.matchCount;
+        const number = item.raw.x - item.chart.scales.x.max + total;
+        return (multiple ? item.dataset.label + " · " : "") + `Match ${number} / ${total}`;
+      },
+      label: ({ raw }) => {
+        const delta = num(raw.match.eloDiff);
+        return fmt(raw.y) + " ELO" + (delta === null ? "" : " · " + signed(delta));
+      },
+      afterLabel: ({ raw: { match } }) => [
+        [match.result, match.map, match.score].filter(Boolean).join(" · "),
+        match.date ? matchDate.format(match.date * 1000) : "",
+      ].filter(Boolean),
+      footer: ([item]) => {
+        if (!safe(item?.raw.match.matchUrl)) return "";
+        return touchInput.matches ? "Erneut tippen für FACEIT" : "Klicken, um das FACEIT-Match zu öffnen";
+      },
+    };
+  }
+
+  // In a comparison, use height only to break ties within the closest match column.
+  function comparisonColumn(chart, event, options, final) {
+    const hits = Chart.Interaction.modes.nearest(chart, event, options, final);
+    if (hits.length < 2) return hits;
+    return [hits.reduce((a, b) =>
+      Math.abs(b.element.y - event.y) < Math.abs(a.element.y - event.y) ? b : a
+    )];
+  }
+
+  function destroy(id) {
+    charts.get(id)?.destroy();
+    charts.delete(id);
+  }
+  function destroyProfileCharts() {
+    destroy("solo");
+    destroy("map-radar");
+  }
+  function draw(id, details, n) {
+    destroy(id);
+    const canvas = $(id);
+    const multiple = details.length > 1;
+    const sets = details.map((d) => {
+      const color = id === "duel" ? state.selected.get(d.profile.id) : "#ff6a2b";
+      const data = matchSeries(d.matches, n);
+      return {
+        label: d.profile.nickname,
+        matchCount: Math.min(d.matches.length, n),
+        borderColor: color,
+        backgroundColor: color + "15",
+        fill: multiple ? false : "start",
+        pointRadius: data.length === 1 ? 3 : 0,
+        pointBackgroundColor: color,
+        pointHoverBackgroundColor: "#15171d",
+        pointHoverBorderColor: color,
+        pointHoverBorderWidth: 2,
+        pointHoverRadius: 4,
+        borderWidth: 2,
+        tension: 0.34,
+        cubicInterpolationMode: "monotone",
+        segment: {
+          borderDash: ({ p0, p1 }) => p1.parsed.x - p0.parsed.x > 1 ? [4, 5] : undefined,
+        },
+        data,
+      };
     });
-    playerRows().forEach(row => {
-      const playerResults = playerData(row.dataset.playerId)?.last5;
-      const formLine = row.querySelector(".player-form")
-        || row.querySelector(".nickname-link")?.closest(".flex-col")?.querySelector(".mt-1");
-      const inferredResults = [...(formLine?.querySelectorAll(":scope > div") || [])]
-        .map(dot => dot.classList.contains("bg-green-400") ? "W" : "L");
-      const results = Array.isArray(playerResults) && playerResults.length ? playerResults.slice(0, 5) : inferredResults.slice(0, 5);
-      const wins = results.filter(result => result === "W").length;
-      row.dataset.formWins = String(wins);
-      row.dataset.formTotal = String(results.length);
-      row.dataset.form = String(results.length ? Math.round(wins / results.length * 100) : 0);
-      normalizeStreakDisplay(row);
-      enhancePlayerAnalytics(row);
-      syncFormCard(row);
-      row.tabIndex = 0;
-      row.setAttribute("role", "button");
-      row.setAttribute("aria-expanded", "false");
-      row.setAttribute("aria-label", `${row.dataset.nickname || "Spieler"}: Details öffnen`);
-      row.addEventListener("click", event => {
-        if (event.target.closest("a, button")) return;
-        toggleDetails(row);
-      });
-      row.addEventListener("keydown", event => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          toggleDetails(row);
-        }
-      });
-      row.querySelectorAll("a[target='_blank']").forEach(link => link.rel = "noopener noreferrer");
-    });
-    tableBody.addEventListener("click", event => {
-      const button = event.target.closest("[data-share-player]");
-      if (button) void sharePlayer(button.dataset.sharePlayer);
-    });
-  };
-
-  const setupFilters = () => {
-    filterButtons.forEach(button => button.addEventListener("click", () => {
-      state.range = button.dataset.val || "daily";
-      filterButtons.forEach(item => {
-        const active = item === button;
-        item.classList.toggle("active", active);
-        item.setAttribute("aria-pressed", String(active));
-      });
-      updateDiffs();
-      if (state.sort.key === "diff") sortRows();
-    }));
-    searchInput.addEventListener("input", filterRows);
-    document.addEventListener("keydown", event => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        searchInput.focus();
-      }
-      if (event.key === "Escape" && document.activeElement === searchInput) {
-        searchInput.value = "";
-        filterRows();
-        searchInput.blur();
-      }
-    });
-  };
-
-  const setupSorting = () => {
-    sortButtons.forEach(button => button.addEventListener("click", () => {
-      const key = button.dataset.sort;
-      if (!key) return;
-      if (state.sort.key === key) {
-        state.sort.direction = state.sort.direction === "asc" ? "desc" : "asc";
-      } else {
-        state.sort.key = key;
-        state.sort.direction = key === "nickname" ? "asc" : "desc";
-      }
-      sortRows();
-    }));
-    formSort?.addEventListener("change", () => {
-      state.sort.key = formSort.value;
-      state.sort.direction = "desc";
-      sortRows();
-    });
-  };
-
-  const createComparisonChips = () => {
-    const container = document.getElementById("comparison-chips");
-    const data = Array.isArray(window.COMPARISON_DATA) ? window.COMPARISON_DATA : [];
-    if (!container || !data.length) return;
-    data.forEach((player, index) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "comparison-chip";
-      button.dataset.playerId = player.id;
-      button.style.setProperty("--chip-color", colors[index % colors.length]);
-      button.setAttribute("aria-pressed", "false");
-
-      if (player.avatar) {
-        const img = document.createElement("img");
-        img.src = player.avatar;
-        img.alt = "";
-        img.loading = "lazy";
-        img.addEventListener("error", () => img.remove());
-        button.append(img);
-      } else {
-        const avatar = document.createElement("span");
-        avatar.className = "chip-avatar";
-        avatar.textContent = text(player.nickname).slice(0, 1).toUpperCase();
-        button.append(avatar);
-      }
-      const label = document.createElement("span");
-      label.textContent = player.nickname;
-      button.append(label);
-      button.addEventListener("click", () => {
-        const id = player.id;
-        if (state.selectedPlayers.has(id)) state.selectedPlayers.delete(id);
-        else if (state.selectedPlayers.size < 5) state.selectedPlayers.add(id);
-        button.classList.toggle("active", state.selectedPlayers.has(id));
-        button.setAttribute("aria-pressed", String(state.selectedPlayers.has(id)));
-        void renderComparison();
-      });
-      container.append(button);
-      if (index < 3) {
-        state.selectedPlayers.add(player.id);
-        button.classList.add("active");
-        button.setAttribute("aria-pressed", "true");
-      }
-    });
-  };
-
-  const comparisonValue = (player, key) => {
-    const row = playerRows().find(candidate => candidate.dataset.playerId === player.id);
-    if (key === "elo") return number(player.elo, number(row?.dataset.elo));
-    if (key === "winrate") return number(player.winrate, number(row?.dataset.winrate));
-    if (key === "kd") return number(player.recent?.kd, number(row?.dataset.kd));
-    if (key === "adr") return number(player.recent?.adr, number(row?.dataset.adr));
-    if (key === "form") return number(row?.dataset.form, (player.last5 || []).filter(result => result === "W").length * 20);
-    return 0;
-  };
-
-  const commonMatches = (first, second) => {
-    const ids = new Set((first.matchHistory || []).map(match => match.matchId).filter(Boolean));
-    return (second.matchHistory || []).filter(match => ids.has(match.matchId)).length;
-  };
-
-  const renderComparisonMetrics = selected => {
-    const container = document.getElementById("comparison-metrics");
-    if (!container) return;
-    container.replaceChildren();
-    if (!selected.length) return;
-    const table = document.createElement("table");
-    table.innerHTML = `<thead><tr><th>Spieler</th><th>ELO</th><th>Winrate</th><th>K/D</th><th>ADR</th><th>Letzte 5</th><th>Gemeinsame Matches</th></tr></thead>`;
-    const body = document.createElement("tbody");
-    selected.forEach(player => {
-      const shared = Math.max(...selected.filter(other => other.id !== player.id).map(other => commonMatches(player, other)), 0);
-      const row = document.createElement("tr");
-      const values = [
-        player.nickname,
-        Math.round(comparisonValue(player, "elo")).toLocaleString("de-DE"),
-        `${comparisonValue(player, "winrate").toFixed(0)}%`,
-        comparisonValue(player, "kd").toFixed(2),
-        comparisonValue(player, "adr").toFixed(1),
-        `${comparisonValue(player, "form").toFixed(0)}%`,
-        String(shared)
-      ];
-      values.forEach((value, index) => {
-        const cell = document.createElement(index ? "td" : "th");
-        cell.textContent = value;
-        if (!index) cell.scope = "row";
-        row.append(cell);
-      });
-      body.append(row);
-    });
-    table.append(body);
-    container.append(table);
-  };
-
-  const renderComparison = async () => {
-    const canvas = document.getElementById("comparison-chart");
-    const fallback = document.getElementById("chartFallback");
-    const data = Array.isArray(window.COMPARISON_DATA) ? window.COMPARISON_DATA : [];
-    const selectedPlayers = data.filter(player => state.selectedPlayers.has(player.id));
-    renderComparisonMetrics(selectedPlayers);
-    const renderId = ++state.comparisonRenderId;
-    state.comparisonChart?.destroy();
-    state.comparisonChart = null;
-
-    if (!canvas || !selectedPlayers.length || !chartAvailable()) {
-      if (canvas) canvas.hidden = true;
-      if (fallback) {
-        fallback.hidden = false;
-        fallback.textContent = chartAvailable()
-          ? "Für den Vergleich sind noch keine Verlaufsdaten verfügbar."
-          : "Das Diagramm konnte nicht geladen werden. Die Ranking-Daten bleiben vollständig verfügbar.";
-      }
+    if (!window.Chart || !sets.some((s) => s.data.length)) {
+      canvas.parentElement.innerHTML = '<p class="empty">Kein ELO-Verlauf verfügbar.</p>';
       return;
     }
+    if (multiple) Chart.Interaction.modes.comparisonColumn = comparisonColumn;
+    let tapped = null;
+    const ticks = { color: "#929baa", maxTicksLimit: 5, font: { size: 10, family: "Inter, sans-serif" }, precision: 0 };
+    const first = Math.min(...sets.map((s) => n - s.matchCount + 1));
+    charts.set(
+      id,
+      new Chart(canvas, {
+        type: "line",
+        data: { datasets: sets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          interaction: { mode: multiple ? "comparisonColumn" : "nearest", axis: "x", intersect: false },
+          onHover: (_, points) => { canvas.style.cursor = points.length ? "pointer" : "default"; },
+          onClick: (event, points, chart) => {
+            const p = points[0];
+            if (!p) return;
+            const url = chart.data.datasets[p.datasetIndex].data[p.index]?.match.matchUrl;
+            if (touchInput.matches && tapped !== url) {
+              tapped = url;
+              return;
+            }
+            tapped = null;
+            if (safe(url)) window.open(url, "_blank", "noopener,noreferrer");
+          },
+          scales: {
+            x: { type: "linear", min: Math.min(first, n - 1), max: n, display: false },
+            y: { ticks, grid: { color: "#ffffff0e", drawBorder: false, drawTicks: false } },
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              displayColors: false,
+              backgroundColor: "rgba(5, 6, 9, .94)",
+              padding: 9,
+              caretPadding: 5,
+              cornerRadius: 6,
+              bodySpacing: 4,
+              footerMarginTop: 6,
+              footerFont: { size: 11, weight: "600" },
+              callbacks: matchTooltip(multiple),
+            },
+          },
+        },
+      }),
+    );
+  }
 
-    canvas.hidden = true;
-    if (fallback) {
-      fallback.hidden = false;
-      fallback.textContent = "Verlaufsdaten werden geladen …";
+  let sequence = 0;
+  const retry =
+    '<div class="empty">Matchdaten nicht verfügbar. <button data-retry>Erneut versuchen</button></div>';
+  function selectionCount() {
+    const size = state.selected.size;
+    if (size) $("compare-link").dataset.size = size;
+    else delete $("compare-link").dataset.size;
+    $("nav-count").textContent = String(size);
+    $("nav-count").hidden = !size;
+    $("compare-link").querySelector("span").textContent = size ? `Vergleichen (${size})` : "Spieler vergleichen";
+  }
+  function toggleSelection(id) {
+    if (state.selected.has(id)) state.selected.delete(id);
+    else if (state.selected.size < 5)
+      state.selected.set(
+        id,
+        palettes.find((c) => ![...state.selected.values()].includes(c)),
+      );
+    else {
+      notify("Maximal fünf Spieler. Entferne zuerst eine Auswahl.");
+      return;
     }
-
-    const selected = (await Promise.all(selectedPlayers.map(async player => ({
-      ...player,
-      points: toMatchSeries(await resolveHistory(player.id, player.history, 30))
-    })))).filter(player => player.points.length >= 2);
-    if (renderId !== state.comparisonRenderId) return;
-
+    selectionCount();
+    if (state.page === "vergleich") renderComparison();
+    else {
+      const button = $("rows").querySelector(`[data-select="${CSS.escape(id)}"]`);
+      button?.setAttribute("aria-pressed", state.selected.has(id));
+      if (button) button.innerHTML = icon(state.selected.has(id) ? "check" : "plus");
+    }
+  }
+  function table(columns, rows) {
+    return `<div class="scroll"><table><thead><tr>${columns.map((c) => `<th scope="col">${c}</th>`).join("")}</tr></thead><tbody>${rows
+      .map((row) => `<tr>${row.map((v) => `<td>${v}</td>`).join("")}</tr>`)
+      .join("")}</tbody></table></div>`;
+  }
+  async function renderComparison() {
+    const current = ++sequence,
+      n = state.period,
+      selected = [...state.selected.keys()].map(byId);
+    destroy("duel");
+    const focus = document.activeElement?.dataset.select;
+    $("selection-count").textContent = selected.length + " / 5";
+    document.querySelector("[data-reset]").disabled = !selected.length;
+    $("chips").innerHTML = players()
+      .map((p) => {
+        const c = state.selected.get(p.id);
+        return `<button data-select="${p.id}" style="--line:${c || "transparent"}" aria-pressed="${!!c}">${avatar(p)}${esc(p.nickname)}${icon(c ? "check" : "plus")}</button>`;
+      })
+      .join("");
+    if (focus)
+      $("chips")
+        .querySelector(`[data-select="${CSS.escape(focus)}"]`)
+        ?.focus({ preventScroll: true });
+    const area = $("comparison");
     if (!selected.length) {
-      if (fallback) fallback.textContent = "Für den Vergleich sind noch keine Verlaufsdaten verfügbar.";
+      area.innerHTML = '<div class="panel empty">Wähle bis zu fünf Spieler für den Vergleich aus.</div>';
       return;
     }
-
-    canvas.hidden = false;
-    canvas.dataset.pointCounts = selected.map(player => player.points.length).join(",");
-    canvas.dataset.axisMode = "match";
-    if (fallback) {
-      fallback.hidden = true;
-      fallback.textContent = "";
+    area.innerHTML = `<div class="panel"><div class="between"><h2>ELO-Verlauf</h2><small>Letzte ${n} Matches · neuestes rechts</small></div>
+      <div id="chart-area"><p class="empty">Verläufe laden …</p></div></div>
+      <div class="panel">${table(
+        ["Spieler", "ELO", "Matches", "Winrate", "K/D", "ADR", "HS", "Konstanz", "Form"],
+        selected.map((p) => [
+          `<span class="legend" style="--line:${state.selected.get(p.id)}"></span>${user(p)}`,
+          fmt(p.elo),
+          fmt(p.matches),
+          pct(p.winrate),
+          fmt(p.kd, 2),
+          fmt(p.adr, 1),
+          esc(p.hs) || "–",
+          fmt(p.consistency, 0, "/100"),
+          form(p.last5),
+        ]),
+      )}</div>`;
+    try {
+      const details = await Promise.all(selected.map(load));
+      if (current !== sequence) return;
+      const count = together(details, n);
+      $("chart-area").innerHTML =
+        graph("duel") +
+        `<p class="note">Gestrichelt = fehlende ELO-Werte. ${count === null ? "" : `Gemeinsame Matches im selben Team: <b>${count}</b>`}</p>`;
+      draw("duel", details, n);
+    } catch {
+      if (current === sequence) $("chart-area").innerHTML = retry;
     }
-    state.comparisonChart = new Chart(canvas, {
-      type: "line",
+  }
+
+  let detail = null,
+    profileSeq = 0,
+    tab = "overview",
+    period = 30,
+    page = 0,
+    advanced = false;
+  let mapSort = "matches",
+    mapDir = "desc";
+  const stat = (label, value, info = "") =>
+    `<article><small>${label}</small><strong>${value}</strong>${info ? `<small>${info}</small>` : ""}</article>`;
+  function overview(s, matches) {
+    const r = s.recent,
+      role = s.performanceProfile.role,
+      best = s.personalBests,
+      actual = matches.length;
+    const streak = s.streak;
+    return `<div class="kpis">${stat("K/D", fmt(r.kd, 2), fmt(r.kills) + " Kills · " + fmt(r.deaths) + " Tode")}
+      ${stat("ADR", fmt(r.adr, 1), fmt(r.kr, 2) + " Kills / Runde")}
+      ${stat("Winrate", pct(r.winratePct), fmt(r.wins) + " S · " + fmt(r.losses) + " N")}
+      ${stat("Headshots", esc(r.hsPercent) || "–", fmt(r.assists) + " Assists")}</div>
+      <div class="panel trend-panel"><div class="between"><h3>${icon("trend")} ELO-Trend · letzte ${actual} Matches</h3>
+      ${matches.some((m) => !(num(m.elo) > 0)) ? '<small>Gestrichelt = fehlende ELO-Werte</small>' : ""}</div>
+      ${graph("solo")}</div>
+      <div class="panel"><div class="between"><h3>${esc(role?.label) || "Spielprofil"}</h3><small>Statistische Einschätzung</small></div>
+      <p class="note">${esc(role?.description)}</p><div class="facts">
+      ${stat("Konstanz", fmt(s.performanceProfile.consistency, 0, "/100"))}
+      ${stat("Entry-Erfolg", pct(r.entrySuccess))}
+      ${stat("Clutch-Kills", fmt(r.clutches))}
+      ${stat("Utility-Schaden / Match", fmt(r.utilityPerMatch))}
+      ${stat("Höchste ELO im Fenster", fmt(best.peakElo))}
+      ${stat("Aktuelle Serie", streak?.count ? streak.count + (streak.type === "win" ? " W" : " L") : "–")}
+      ${stat("Beste 30er-Phase", signed(best.bestThirtyGain))}
+      ${stat("Multikills", fmt(r.multikills))}</div></div>
+      <p class="note">${r.matches} von ${actual} Matches mit Detailwerten · ${fmt(detail.profile.lifetimeMatches)} Matches insgesamt · Gesamtwinrate ${esc(detail.profile.lifetimeWinrate) || "–"}</p>`;
+  }
+  function paged(list, cols, toCells) {
+    const size = 15,
+      total = Math.ceil(list.length / size);
+    if (!total) return '<p class="empty">Keine Einträge vorhanden.</p>';
+    const batch = list.slice(page * size, (page + 1) * size);
+    return (
+      table(cols, batch.map(toCells)) +
+      (total > 1
+        ? `<div class="pager"><button data-step="-1" ${page ? "" : "disabled"}>Zurück</button>${page + 1} / ${total}<button data-step="1" ${page + 1 === total ? "disabled" : ""}>Weiter</button></div>`
+        : "")
+    );
+  }
+  const extra = ["K/R", "HS", "Entries", "Clutch-Kills", "Utility", "Multikills"];
+  const multi = (m) =>
+    [m.doubleKills, m.tripleKills, m.quadKills, m.pentaKills].reduce((a, b) => a + (num(b) || 0), 0);
+  const extended = (m) => [
+    fmt(m.kr, 2),
+    pct(m.hsPercent),
+    pct(m.entrySuccess),
+    fmt(m.clutches),
+    fmt(m.utilityDamage),
+    fmt(m.multikills ?? multi(m)),
+  ];
+  function matchesTable(list) {
+    return paged(
+      list,
+      ["Match", "Map", "Score", "ELO Δ", "K / A / D", "K/D", "ADR", ...(advanced ? extra : []), "Datum"],
+      (m) => [
+        link(m.matchUrl, form([m.result])),
+        esc(m.map),
+        esc(m.score) || "–",
+        delta(m.eloDiff),
+        [m.kills, m.assists, m.deaths].map((v) => fmt(v)).join(" / "),
+        fmt(m.kd, 2),
+        fmt(m.adr, 1),
+        ...(advanced ? extended(m) : []),
+        date(m.date, true),
+      ],
+    );
+  }
+  function mapSector(chart, event) {
+    const { xCenter, yCenter } = chart.scales.r;
+    const points = chart.getDatasetMeta(0).data;
+    const dx = event.x - xCenter, dy = event.y - yCenter;
+    const index = dx || dy ? radarIndex(dx, dy, points.length) : chart.data.datasets[0].data.indexOf(0);
+    return index < 0 ? [] : [{ element: points[index], datasetIndex: 0, index }];
+  }
+  function drawMapRadar(maps) {
+    const canvas = $("map-radar");
+    if (!canvas) return;
+    Chart.Interaction.modes.mapSector = mapSector;
+    const blue = "#69a9ff";
+    const grid = "rgba(255,255,255,.065)";
+    charts.set(canvas.id, new Chart(canvas, {
+      type: "radar",
       data: {
-        datasets: selected.map((player, index) => ({
-          label: player.nickname,
-          data: player.points,
-          borderColor: colors[index % colors.length],
-          backgroundColor: colors[index % colors.length],
+        labels: maps.map((m) => m.map),
+        datasets: [{
+          label: "Winrate",
+          data: maps.map((m) => Number(m.winrate)),
+          borderColor: blue,
+          backgroundColor: "rgba(105,169,255,.12)",
+          fill: true,
           borderWidth: 2,
-          pointRadius: 0,
+          pointBackgroundColor: blue,
+          pointRadius: 2.5,
           pointHoverRadius: 4,
-          tension: .34,
-          cubicInterpolationMode: "monotone"
-        }))
+        }],
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        interaction: { mode: "nearest", axis: "x", intersect: false },
-        plugins: {
-          legend: { position: "top", align: "start", labels: { usePointStyle: true, boxWidth: 7, boxHeight: 7, padding: 18, font: { size: 10 } } },
-          tooltip: {
-            displayColors: true,
-            callbacks: matchTooltipCallbacks
-          }
-        },
-        onClick: openChartMatch,
+        animation: false,
+        interaction: { mode: "mapSector", intersect: false },
         scales: {
-          x: {
-            type: "linear",
-            min: 1,
-            max: 30,
-            grid: { color: "rgba(255,255,255,.035)" },
-            title: { display: true, text: "Letzte 30 Matches →", color: "#606a78", font: { size: 9 } },
-            ticks: { maxTicksLimit: 10, precision: 0, font: { size: 9 } }
+          r: {
+            min: 0, max: 100,
+            ticks: { display: false, stepSize: 10 },
+            grid: { color: grid },
+            angleLines: { color: grid },
+            pointLabels: { color: "#a0a8b7", padding: 8, font: { size: 11, family: "Inter, sans-serif" } },
           },
-          y: { grid: { color: "rgba(255,255,255,.055)" }, ticks: { maxTicksLimit: 6, font: { size: 9 } } }
-        }
-      }
-    });
-  };
-
-  const renderSynergies = () => {
-    const container = document.getElementById("synergy-grid");
-    if (!container) return;
-    let synergies = Array.isArray(window.DASHBOARD_ANALYTICS?.synergies)
-      ? window.DASHBOARD_ANALYTICS.synergies
-      : [];
-    if (!synergies.length) {
-      const byName = new Map(playerRows().map(row => [row.dataset.nickname, row]));
-      const seen = new Set();
-      synergies = [];
-      document.querySelectorAll(".details-row").forEach(details => {
-        const playerRow = playerRows().find(row => row.dataset.playerId === details.dataset.playerId);
-        const firstList = details.querySelector("ul");
-        firstList?.querySelectorAll("li").forEach(item => {
-          const mateName = item.querySelector("a")?.textContent?.trim();
-          if (!mateName || !byName.has(mateName)) return;
-          const pair = [playerRow?.dataset.nickname, mateName].sort();
-          const key = pair.join(":");
-          if (seen.has(key)) return;
-          seen.add(key);
-          const copy = item.querySelector("span")?.textContent || "";
-          synergies.push({
-            players: pair,
-            matches: number(copy),
-            winrate: number(copy.match(/(\d+)%/)?.[1])
-          });
-        });
-      });
+        },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            displayColors: false,
+            backgroundColor: "rgba(5,6,9,.94)",
+            padding: 9,
+            callbacks: {
+              title: ([item]) => maps[item.dataIndex].map,
+              label: ({ dataIndex }) => {
+                const m = maps[dataIndex];
+                return `${pct(m.winrate)} Winrate · ${fmt(m.wins)} S · ${fmt(m.losses)} N`;
+              },
+            },
+          },
+        },
+      },
+    }));
+  }
+  function mapsView(maps, radar) {
+    const stats = mapsTable(maps);
+    if (!window.Chart || radar.length < 3) {
+      const reason = window.Chart ? "Das Diagramm benötigt Ergebnisse auf mindestens drei Maps." : "Diagramm nicht verfügbar.";
+      return `<p class="note">${reason}</p>${stats}`;
     }
-    container.replaceChildren();
-    synergies.slice(0, 6).forEach((synergy, index) => {
-      const article = document.createElement("article");
-      article.className = "synergy-card";
-      article.innerHTML = `
-        <span class="synergy-rank">${String(index + 1).padStart(2, "0")}</span>
-        <div><strong></strong><small></small></div>
-        <span class="synergy-rate"></span>`;
-      article.querySelector("strong").textContent = (synergy.players || []).join(" + ");
-      article.querySelector("small").textContent = `${number(synergy.matches)} gemeinsame Matches`;
-      article.querySelector(".synergy-rate").textContent = `${number(synergy.winrate)}% WR`;
-      container.append(article);
-    });
-    if (!container.children.length) {
-      const empty = document.createElement("p");
-      empty.className = "analytics-empty";
-      empty.textContent = "Noch keine gemeinsamen Matches zwischen getrackten Spielern.";
-      container.append(empty);
-    }
-  };
-
-  const waitForCharts = (attempt = 0) => {
-    if (chartAvailable()) {
-      chartDefaults();
-      void renderComparison();
-      return;
-    }
-    if (attempt < 30) window.setTimeout(() => waitForCharts(attempt + 1), 100);
-    else void renderComparison();
-  };
-
-  upgradeInterfaceIcons();
-  setupRows();
-  setupFilters();
-  setupSorting();
-  updateDiffs();
-  sortRows();
-  createComparisonChips();
-  renderSynergies();
-  waitForCharts();
-
-  const sharedPlayerId = new URLSearchParams(window.location.search).get("player");
-  if (sharedPlayerId) {
-    const row = playerRows().find(candidate => candidate.dataset.playerId === sharedPlayerId);
-    if (row) {
-      window.setTimeout(() => {
-        toggleDetails(row);
-        row.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 150);
+    return `<div class="map-layout">
+      <section class="panel radar-panel">
+        <div class="between"><h3>${icon("layers")} Winrate je Map</h3><small>0–100 %</small></div>
+        <div class="map-radar-wrap"><canvas id="map-radar" role="img" aria-label="Winrate je Map in Prozent. Alle Werte stehen in der Tabelle."></canvas></div>
+      </section>
+      ${stats}</div>`;
+  }
+  function mapsTable(maps) {
+    const cols = {
+      map: "Map",
+      matches: "Matches",
+      winrate: "Winrate",
+      kd: "K/D",
+      adr: "ADR",
+      avgKills: "Ø Kills",
+    };
+    const items = maps.map((m) => ({ ...m, nickname: m.map, matches: m.totalMatches ?? m.matches, rank: 0 }));
+    return table(
+      [
+        ...Object.entries(cols).map(
+          ([k, v]) =>
+            `<button data-map="${k}">${v}${mapSort === k ? (mapDir === "asc" ? " ↑" : " ↓") : ""}</button>`,
+        ),
+        ...(advanced ? extra : []),
+      ],
+      sorted(items, mapSort === "map" ? "nickname" : mapSort, mapDir).map((m) => [
+        esc(m.map),
+        fmt(m.matches),
+        pct(m.winrate),
+        fmt(m.kd, 2),
+        fmt(m.adr, 1),
+        fmt(m.avgKills, 1),
+        ...(advanced ? extended(m) : []),
+      ]),
+    );
+  }
+  function teammates(list) {
+    const tracked = new Map(players().map((p) => [p.id, p]));
+    return paged(
+      [...list].sort((a, b) => b.count - a.count || b.wins - a.wins),
+      ["Spieler", "Matches", "Siege", "Niederlagen", "Winrate"],
+      (m) => {
+        const p = tracked.get(m.playerId);
+        return [
+          p ? user(p) : link(m.url, avatar(m) + esc(m.nickname)),
+          fmt(m.count),
+          fmt(m.wins),
+          fmt(m.losses),
+          pct(m.winratePct),
+        ];
+      },
+    );
+  }
+  function highlights(s, list) {
+    const bestMap = s.personalBests.bestMap;
+    const cards = [
+      ["Beste K/D", (m) => m.kd, 2],
+      ["Meiste Kills", (m) => m.kills],
+      ["Höchster ADR", (m) => m.adr, 1],
+      ["Clutch-Kills", (m) => m.clutches],
+      ["Entry-Siege", (m) => m.entryWins],
+      ["Multikills", multi],
+      ["Größter ELO-Gewinn", (m) => m.eloDiff],
+    ]
+      .map(([label, pick, digits]) => {
+        const top = list.filter((m) => num(pick(m)) > 0).sort((a, b) => pick(b) - pick(a))[0];
+        return top
+          ? link(top.matchUrl, stat(label, fmt(pick(top), digits), esc(top.map) + " · " + date(top.date)))
+          : "";
+      })
+      .join("");
+    return `<div class="highlights">${bestMap ? stat("Beste Map", esc(bestMap.map), pct(bestMap.winrate) + " · " + bestMap.matches + " Matches") : ""}${cards}</div>`;
+  }
+  function drawProfile() {
+    destroyProfileCharts();
+    const s = detail.periods[period],
+      radar = tab === "maps" ? radarMaps(s.mapPerformance) : [],
+      list = detail.matches.slice(0, period);
+    $("tabs").innerHTML = Object.entries(tabs)
+      .map(([key, title]) => `<button data-tab="${key}" aria-pressed="${key === tab}">${title}</button>`)
+      .join("");
+    $("detail").innerHTML =
+      `<div class="between options"><div class="range" role="group" aria-label="Matches im Profil">${[30, 60, 100].map((n) => `<button data-n="${n}" aria-pressed="${period === n}">${n} Matches</button>`).join("")}</div>
+      ${["maps", "matches"].includes(tab) ? `<button class="link" data-more>${advanced ? "Basiswerte" : "Mehr Statistiken"}</button>` : `<small>${list.length} Matches</small>`}</div>` +
+      {
+        overview: () => overview(s, list),
+        matches: () => matchesTable(list),
+        maps: () => mapsView(s.mapPerformance, radar),
+        mates: () => teammates(s.teammates),
+        highlights: () => highlights(s, list),
+      }[tab]();
+    if (tab === "overview") draw("solo", [detail], period);
+    if (tab === "maps") drawMapRadar(radar);
+    $("detail").scrollTop = 0;
+  }
+  async function openProfile(id) {
+    const request = ++profileSeq,
+      p = byId(id);
+    if (!p) return;
+    const dialog = $("profile");
+    period = state.period;
+    tab = "overview";
+    page = 0;
+    advanced = false;
+    detail = null;
+    $("identity").innerHTML =
+      `${avatar(p)}<div><h2 id="profile-title">${esc(p.nickname)} ${flag(p)}</h2><small>#${p.rank} · ${fmt(p.elo)} ELO · Level ${fmt(p.level)}</small></div>`;
+    $("identity").dataset.id = id;
+    $("tabs").innerHTML = "";
+    $("detail").innerHTML = '<p class="empty">Matchdaten laden …</p>';
+    destroyProfileCharts();
+    if (!dialog.open) dialog.showModal();
+    try {
+      const result = await load(p);
+      if (request !== profileSeq || !dialog.open) return;
+      detail = result;
+      $("identity").insertAdjacentHTML("beforeend", link(result.profile.faceitUrl, "FACEIT"));
+      drawProfile();
+    } catch {
+      if (request === profileSeq) $("detail").innerHTML = retry;
     }
   }
+
+  function renderPage() {
+    sequence++;
+    destroy("duel");
+    const rank = state.page === "ranking";
+    $("page-title").textContent = pages[state.page];
+    $("count").innerHTML = icon("team") + data.players.length + " Spieler";
+    $("count").hidden = !rank;
+    $("range").hidden = !rank;
+    $("subtools").hidden = rank;
+    $("subtitle").textContent =
+      state.page === "vergleich"
+        ? "Vergleiche bis zu fünf Spieler aus dem Team."
+        : `Nur vollständige Auswertungen über ${state.period} Matches. Bei Gleichstand gewinnen alle Erstplatzierten.`;
+    for (const key of Object.keys(pages)) $(key).hidden = key !== state.page;
+    document.querySelectorAll("nav a").forEach((a) => {
+      if (a.hash === "#" + state.page) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+    $(rank ? "period-home" : "period-away").append($("period-box"));
+    selectionCount();
+    if (rank) renderRanking();
+    if (state.page === "vergleich") renderComparison();
+    if (state.page === "bestwerte") renderAwards();
+  }
+  function navigate() {
+    const key = location.hash.slice(1);
+    state.page = Object.hasOwn(pages, key)
+      ? key
+      : key === "elo-vergleich"
+        ? "vergleich"
+        : key === "standouts"
+          ? "bestwerte"
+          : "ranking";
+    if ($("profile").open) $("profile").close();
+    renderPage();
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener("hashchange", navigate);
+  $("profile").onclose = () => {
+    profileSeq++;
+    destroyProfileCharts();
+  };
+  document.addEventListener("click", (event) => {
+    const t = event.target;
+    if (t.tagName === "DIALOG") {
+      const r = t.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom)
+        t.close();
+      return;
+    }
+    const b = t.closest("button");
+    if (!b) {
+      const row = t.closest("[data-row]");
+      if (row) openProfile(row.dataset.row);
+      return;
+    }
+    const d = b.dataset;
+    if (d.player) return void openProfile(d.player);
+    if (d.select) return toggleSelection(d.select);
+    if ("info" in d) return $("info").showModal();
+    if ("close" in d) return b.closest("dialog").close();
+    if ("clear" in d) {
+      state.query = $("query").value = "";
+      renderRanking();
+      $("query").focus();
+      return;
+    }
+    if ("retry" in d) return $("profile").open ? openProfile($("identity").dataset.id) : renderComparison();
+    if ("reset" in d) {
+      state.selected.clear();
+      selectionCount();
+      renderComparison();
+      return;
+    }
+    if (d.range) {
+      state.range = d.range;
+      renderRanking();
+      return;
+    }
+    if (d.sort) {
+      state.order =
+        state.sort === d.sort
+          ? state.order === "desc"
+            ? "asc"
+            : "desc"
+          : d.sort === "nickname"
+            ? "asc"
+            : "desc";
+      state.sort = d.sort;
+      renderRanking();
+      $("heading").querySelector(`[data-sort="${d.sort}"]`).focus({ preventScroll: true });
+      return;
+    }
+    if (!detail || !$("profile").open) return;
+    const attr = b.getAttributeNames().find((k) => k.startsWith("data-"));
+    if (d.tab) {
+      tab = d.tab;
+      page = 0;
+      advanced = false;
+    } else if (d.n) {
+      period = +d.n;
+      page = 0;
+    } else if (d.step) page += +d.step;
+    else if ("more" in d) advanced = !advanced;
+    else if (d.map) {
+      mapDir = mapSort === d.map && mapDir === "desc" ? "asc" : "desc";
+      mapSort = d.map;
+    } else return;
+    if (d.map) {
+      const scroller = b.closest(".scroll");
+      const left = scroller.scrollLeft;
+      scroller.outerHTML = mapsTable(detail.periods[period].mapPerformance);
+      $("detail").querySelector(".scroll").scrollLeft = left;
+    } else drawProfile();
+    $("profile")
+      .querySelector(`[${attr}="${b.getAttribute(attr)}"]`)
+      ?.focus({ preventScroll: true });
+  });
+  document.addEventListener("keydown", (event) => {
+    if ($("profile").open || $("info").open || state.page !== "ranking") return;
+    if (
+      (event.key === "/" && event.target !== $("query")) ||
+      (event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey))
+    ) {
+      event.preventDefault();
+      $("query").focus();
+    }
+  });
+  navigate();
+  const id = new URL(location.href).searchParams.get("player");
+  if (id) openProfile(id);
 })();
