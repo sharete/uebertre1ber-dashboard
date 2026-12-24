@@ -48,17 +48,7 @@ jobs:
         env:
           FACEIT_API_KEY: ${{ secrets.FACEIT_API_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: |
-          if [ -f dashboard.next.js ]; then
-            # Publish the new assets together with the generated page and its profiles.
-            git mv -f dashboard.next.js dashboard.js
-            git mv -f dashboard.next.css dashboard.css
-            # Leave delivery and the saved notification cursors to the scheduled update.
-            env -u DISCORD_WEBHOOK_URL npm start
-            git restore --worktree -- data/discord_state.json
-          else
-            npm start
-          fi
+        run: npm start
 
       - name: Ausgabe prüfen
         run: npm test
