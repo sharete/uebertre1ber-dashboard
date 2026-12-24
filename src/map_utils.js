@@ -14,14 +14,15 @@ const KNOWN_MAPS = {
 };
 
 function normalizeMapName(rawName) {
-    if (!rawName) return 'Unknown';
-    if (KNOWN_MAPS[rawName]) return KNOWN_MAPS[rawName];
-    if (typeof rawName === 'string' && rawName.startsWith('de_')) {
-        return rawName.replace('de_', '').charAt(0).toUpperCase() + rawName.slice(4);
-    }
-    // Filter out numeric IDs which are likely match IDs or invalid map data
-    if (/^\d+$/.test(rawName)) return 'Unknown';
-    return rawName;
+    if (typeof rawName !== 'string') return 'Unknown';
+    const name = rawName.trim();
+    if (!name || /^\d+$/.test(name) || Object.hasOwn(Object.prototype, name)) return 'Unknown';
+    const key = name.toLowerCase().replace(/^workshop\/\d+\//, '').replace(/\s/g, '');
+    if (Object.hasOwn(KNOWN_MAPS, key)) return KNOWN_MAPS[key];
+    if (KNOWN_MAPS['de_' + key]) return KNOWN_MAPS['de_' + key];
+    if (KNOWN_MAPS['cs_' + key]) return KNOWN_MAPS['cs_' + key];
+    const label = name.replace(/^(?:de|cs)_/i, '');
+    return label ? label[0].toUpperCase() + label.slice(1) : 'Unknown';
 }
 
-module.exports = { normalizeMapName };
+if (typeof module !== "undefined") module.exports = { normalizeMapName };

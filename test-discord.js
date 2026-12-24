@@ -3,7 +3,7 @@ const notifier = require('./src/notifier');
 async function test() {
     console.log("🚀 Testing Discord Notifier...");
     
-    if (!process.env.DISCORD_WEBHOOK_URL) {
+    if (!process.env.DISCORD_WEBHOOK_URL?.trim()) {
         console.error("❌ DISCORD_WEBHOOK_URL is not set in environment!");
         process.exit(1);
     }
@@ -19,8 +19,8 @@ async function test() {
         matchId: "1-abc-123",
         result: "W",
         map: "de_mirage",
-        score: "13:10",
-        kd: "1.50",
+        score: "13 / 10",
+        kd: (25 / 16).toFixed(2),
         kills: 25,
         deaths: 16,
         assists: 5,
@@ -39,6 +39,7 @@ async function test() {
         console.log("✅ Test notification sent successfully!");
     } else {
         console.error("❌ Failed to send test notification.");
+        process.exitCode = 1;
     }
 }
 

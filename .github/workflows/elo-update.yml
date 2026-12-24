@@ -1,6 +1,17 @@
 name: FACEIT ELO Auto Update
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "index.js"
+      - "index.template.html"
+      - "dashboard.js"
+      - "dashboard.css"
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
   schedule:
     - cron: "*/30 * * * *"
   workflow_dispatch:
@@ -10,7 +21,7 @@ permissions:
 
 concurrency:
   group: faceit-dashboard-update
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   update:
@@ -20,6 +31,9 @@ jobs:
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
+        with:
+          # A queued run must include data committed by the preceding run.
+          ref: ${{ github.ref }}
 
       - name: Node.js einrichten
         uses: actions/setup-node@v4
@@ -34,7 +48,17 @@ jobs:
         env:
           FACEIT_API_KEY: ${{ secrets.FACEIT_API_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-        run: npm start
+        run: |
+          if [ -f dashboard.next.js ]; then
+            # Publish the new assets together with the generated page and its profiles.
+            git mv -f dashboard.next.js dashboard.js
+            git mv -f dashboard.next.css dashboard.css
+            # Leave delivery and the saved notification cursors to the scheduled update.
+            env -u DISCORD_WEBHOOK_URL npm start
+            git restore --worktree -- data/discord_state.json
+          else
+            npm start
+          fi
 
       - name: Ausgabe prüfen
         run: npm test
@@ -43,8 +67,7 @@ jobs:
         run: |
           git config user.name "faceit-bot"
           git config user.email "faceit-bot@localhost"
-          git add index.html
-          git add data/*.json || echo "Keine JSON-Dateien zum Hinzufügen"
+          git add -- index.html 'data/*.json'
           git diff --cached --quiet && exit 0
           git commit -m "chore: FACEIT-Daten aktualisieren ($(date -u +'%Y-%m-%d %H:%M UTC'))"
           git push

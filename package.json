@@ -4,7 +4,8 @@
   "scripts": {
     "start": "node index.js",
     "build:css": "tailwindcss -i tailwind.input.css -o tailwind.generated.css --minify",
-    "test": "node --check dashboard.js && node --check src/renderer.js && node --check src/stats.js && node tests/smoke.js"
+    "test": "node --check index.js && node --check dashboard.js && node tests/smoke.js && node tests/stats-regression.js && node tests/pipeline-regression.js && node tests/players-regression.js && node tests/seed-regression.js",
+    "offline": "node src/offline.js"
   },
   "dependencies": {
     "chart.js": "^3.9.1",

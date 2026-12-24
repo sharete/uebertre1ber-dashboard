@@ -19,6 +19,9 @@ jobs:
   manage:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      PLAYER_ACTION: ${{ inputs.action }}
+      PLAYER_NAME: ${{ inputs.nickname }}
     permissions:
       contents: write
       actions: write
@@ -26,6 +29,8 @@ jobs:
     steps:
       - name: Repository auschecken
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
 
       - name: Node.js einrichten
         uses: actions/setup-node@v4
@@ -39,7 +44,7 @@ jobs:
       - name: Spieler ${{ inputs.action }}
         env:
           FACEIT_API_KEY: ${{ secrets.FACEIT_API_KEY }}
-        run: node manage-players.js ${{ inputs.action }} "${{ inputs.nickname }}"
+        run: node manage-players.js "$PLAYER_ACTION" "$PLAYER_NAME"
 
       - name: Änderungen committen und pushen
         run: |
@@ -47,11 +52,11 @@ jobs:
           git config user.email "faceit-bot@localhost"
           git add players.txt
           git diff --cached --quiet && exit 0
-          git commit -m "chore: Spieler ${{ inputs.action }}: ${{ inputs.nickname }}"
+          git commit -m "chore: Spieler $PLAYER_ACTION: $PLAYER_NAME"
           git push
 
       - name: Dashboard-Update triggern
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run "FACEIT ELO Auto Update"
+        run: gh workflow run elo-update.yml --ref "$GITHUB_REF_NAME"
