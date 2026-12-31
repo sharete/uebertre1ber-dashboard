@@ -16,6 +16,10 @@
     "elo": 2732
   },
   {
+    "playerId": "48d3644c-c40d-4df5-91b0-ae28d17c3e98",
+    "elo": 2419
+  },
+  {
     "playerId": "b1373334-5842-4fa6-90b8-da0479ee94c0",
     "elo": 2516
   },
@@ -28,10 +32,6 @@
     "elo": 2796
   },
   {
-    "playerId": "48d3644c-c40d-4df5-91b0-ae28d17c3e98",
-    "elo": 2419
-  },
-  {
     "playerId": "b5fb42da-1031-4448-ab4b-dae7297a54be",
     "elo": 2361
   },
@@ -40,12 +40,12 @@
     "elo": 2046
   },
   {
-    "playerId": "f7414b6d-c590-4851-b2dc-ea9ead5fa994",
-    "elo": 2254
-  },
-  {
     "playerId": "336c5c35-534c-488d-b786-31ad68c83e9e",
     "elo": 2332
+  },
+  {
+    "playerId": "f7414b6d-c590-4851-b2dc-ea9ead5fa994",
+    "elo": 2254
   },
   {
     "playerId": "4db1673d-07c8-406d-8595-74ee9f4293cc",
